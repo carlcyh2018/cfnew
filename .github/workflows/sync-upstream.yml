@@ -1,0 +1,46 @@
+name: sync-upstream-core
+
+on:
+  schedule:
+    - cron: "17 3 * * *"
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+concurrency:
+  group: sync-upstream-core
+  cancel-in-progress: false
+
+jobs:
+  sync:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout core-only
+        uses: actions/checkout@v4
+        with:
+          ref: core-only
+          fetch-depth: 1
+
+      - name: Sync from upstream byJoey/cfnew
+        run: |
+          set -euo pipefail
+          git remote add upstream https://github.com/byJoey/cfnew.git 2>/dev/null || true
+          git fetch --depth=1 upstream core-only
+          UP=$(git rev-parse upstream/core-only)
+          LOCAL=$(git rev-parse HEAD)
+          echo "local    = $LOCAL"
+          echo "upstream = $UP"
+          if [ "$UP" = "$LOCAL" ]; then
+            echo "already up to date, nothing to do"
+            exit 0
+          fi
+          git reset --hard "$UP"
+          if [ ! -f _worker.js ]; then
+            echo "::error::upstream 缺少 _worker.js，中止同步"
+            exit 1
+          fi
+          SIZE=$(wc -c < _worker.js)
+          echo "worker size = $SIZE bytes"
+          git push --force origin core-only
+          echo "pushed $UP to core-only"
