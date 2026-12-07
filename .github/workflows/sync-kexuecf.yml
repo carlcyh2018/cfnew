@@ -1,0 +1,50 @@
+name: sync-kexuecf
+
+on:
+  schedule:
+    - cron: "27 3 * * *"
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+concurrency:
+  group: sync-kexuecf
+  cancel-in-progress: false
+
+jobs:
+  sync:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout kexuecf branch
+        uses: actions/checkout@v4
+        with:
+          ref: kexuecf
+          fetch-depth: 1
+
+      - name: Pull upstream main build
+        run: |
+          set -euo pipefail
+          git remote add upstream https://github.com/byJoey/cfnew.git 2>/dev/null || true
+          git fetch --depth=1 upstream main
+          git show "upstream/main:少年你相信光吗" > _worker.js
+          SIZE=$(wc -c < _worker.js)
+          echo "size = $SIZE bytes"
+          if [ "$SIZE" -lt 1000000 ]; then
+            echo "::error::上游产物异常（小于 1 MB），中止，保留现有版本"
+            exit 1
+          fi
+          if ! grep -q "export default" _worker.js; then
+            echo "::error::产物缺少 export default，中止，保留现有版本"
+            exit 1
+          fi
+          if git diff --quiet -- _worker.js; then
+            echo "already up to date, nothing to do"
+            exit 0
+          fi
+          git add _worker.js
+          git -c user.name="github-actions[bot]" \
+              -c user.email="41898282+github-actions[bot]@users.noreply.github.com" \
+              commit -m "sync: 上游 main $(git rev-parse --short upstream/main)"
+          git push origin kexuecf
+          echo "pushed to kexuecf"
